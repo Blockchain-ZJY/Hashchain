@@ -17,7 +17,8 @@ import {
   Zap,
   Lock,
   ExternalLink,
-  Terminal
+  Terminal,
+  X
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -26,7 +27,10 @@ const App = () => {
   const [blocks, setBlocks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [payload, setPayload] = useState('');
+  const [inputMode, setInputMode] = useState('json'); // 'json' or 'kv'
+  const [kvPairs, setKvPairs] = useState([{ key: '', value: '' }]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedBlock, setSelectedBlock] = useState(null);
 
   const fetchStats = async () => {
     try {
@@ -63,17 +67,50 @@ const App = () => {
 
   const handleUpload = async (e) => {
     e.preventDefault();
-    if (!payload) return;
     try {
-      const parsed = JSON.parse(payload);
-      const res = await axios.post('/api/v1/events', parsed);
+      let data;
+      if (inputMode === 'json') {
+        if (!payload) return;
+        data = JSON.parse(payload);
+      } else {
+        // Convert KV pairs to a single object
+        const filtered = kvPairs.filter(p => p.key.trim());
+        if (filtered.length === 0) return;
+        
+        // If it's a single KV pair with 'key' and 'value' as keys, the backend handles it specially
+        // But usually we want to send a map of all pairs
+        data = {};
+        filtered.forEach(p => {
+          data[p.key] = p.value;
+        });
+        
+        // If there's only one pair and we want to use it as the eventId/payload
+        if (filtered.length === 1) {
+          data = { key: filtered[0].key, value: filtered[0].value };
+        }
+      }
+
+      const res = await axios.post('/api/v1/events', data);
       if (res.data && res.data.txHash) {
         setLastTxHash(res.data.txHash);
       }
       setPayload('');
+      setKvPairs([{ key: '', value: '' }]);
       fetchStats();
     } catch (err) {
-      alert('Invalid JSON format or server error.');
+      alert('Invalid format or server error.');
+    }
+  };
+
+  const addKvPair = () => setKvPairs([...kvPairs, { key: '', value: '' }]);
+  const updateKvPair = (index, field, val) => {
+    const newPairs = [...kvPairs];
+    newPairs[index][field] = val;
+    setKvPairs(newPairs);
+  };
+  const removeKvPair = (index) => {
+    if (kvPairs.length > 1) {
+      setKvPairs(kvPairs.filter((_, i) => i !== index));
     }
   };
 
@@ -182,7 +219,7 @@ const App = () => {
                   </div>
                 ) : blocks.length > 0 ? (
                   blocks.map((block, idx) => (
-                    <BlockCard key={block.hash} block={block} isLatest={idx === 0} />
+                    <BlockCard key={block.hash} block={block} isLatest={idx === 0} onExplore={() => setSelectedBlock(block)} />
                   ))
                 ) : (
                   <div className="glass-panel p-24 text-center border-dashed">
@@ -199,13 +236,32 @@ const App = () => {
           <div className="lg:col-span-4 space-y-10">
             {/* Broadcast Card */}
             <div className="glass-panel p-8 relative group overflow-hidden">
-              <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-600/10 blur-[80px] group-hover:bg-blue-600/20 transition-all duration-700" />
-              <div className="flex items-center gap-3 mb-8">
-                <div className="p-2 bg-blue-500/10 rounded-lg">
-                  <Upload className="text-blue-400" size={20} />
+              <div className="absolute -top-24 -right-24 w-48 h-48 bg-blue-600/10 blur-[80px] group-hover:bg-blue-600/20 transition-all duration-700 pointer-events-none" />
+              <div className="flex items-center justify-between mb-8">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-blue-500/10 rounded-lg">
+                    <Upload className="text-blue-400" size={20} />
+                  </div>
+                  <h3 className="text-xl font-bold text-white">Broadcast Event</h3>
                 </div>
-                <h3 className="text-xl font-bold text-white">Broadcast Event</h3>
+                <div className="flex bg-white/5 p-1 rounded-xl border border-white/5">
+                  <button 
+                    type="button"
+                    onClick={() => setInputMode('json')}
+                    className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${inputMode === 'json' ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/20' : 'text-slate-500 hover:text-slate-300'}`}
+                  >
+                    JSON
+                  </button>
+                  <button 
+                    type="button"
+                    onClick={() => setInputMode('kv')}
+                    className={`px-3 py-1.5 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all ${inputMode === 'kv' ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/20' : 'text-slate-500 hover:text-slate-300'}`}
+                  >
+                    K-V
+                  </button>
+                </div>
               </div>
+
               <form onSubmit={handleUpload} className="space-y-6">
                 <AnimatePresence>
                   {lastTxHash && (
@@ -240,24 +296,63 @@ const App = () => {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                <div className="relative">
-                  <textarea 
-                    className="w-full h-48 bg-[#080808] border border-white/10 rounded-2xl p-5 mono text-[11px] leading-relaxed focus:outline-none focus:border-blue-500/50 focus:ring-4 focus:ring-blue-500/5 transition-all placeholder:text-slate-800"
-                    placeholder='{
+                
+                {inputMode === 'json' ? (
+                  <div className="relative">
+                    <textarea 
+                      className="w-full h-48 bg-[#080808] border border-white/10 rounded-2xl p-5 mono text-[11px] leading-relaxed focus:outline-none focus:border-blue-500/50 focus:ring-4 focus:ring-blue-500/5 transition-all placeholder:text-slate-800"
+                      placeholder='{
   "event": "ASSET_TRANSFER",
   "data": {
     "id": "TX-9921",
     "val": 450.00
   }
 }'
-                    value={payload}
-                    onChange={(e) => setPayload(e.target.value)}
-                  />
-                  <div className="absolute bottom-4 right-4 flex items-center gap-2 text-[9px] font-black text-slate-600 uppercase tracking-widest">
-                    <Terminal size={12} />
-                    JSON Input
+                      value={payload}
+                      onChange={(e) => setPayload(e.target.value)}
+                    />
+                    <div className="absolute bottom-4 right-4 flex items-center gap-2 text-[9px] font-black text-slate-600 uppercase tracking-widest">
+                      <Terminal size={12} />
+                      JSON Input
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-3 max-h-64 overflow-y-auto overflow-x-hidden pr-1">
+                    {kvPairs.map((pair, idx) => (
+                      <div key={idx} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-center">
+                        <input 
+                          type="text"
+                          placeholder="Key"
+                          className="w-full bg-[#080808] border border-white/10 rounded-xl px-3 py-2 text-[11px] focus:outline-none focus:border-blue-500/50 transition-colors"
+                          value={pair.key}
+                          onChange={(e) => updateKvPair(idx, 'key', e.target.value)}
+                        />
+                        <input 
+                          type="text"
+                          placeholder="Value"
+                          className="w-full bg-[#080808] border border-white/10 rounded-xl px-3 py-2 text-[11px] focus:outline-none focus:border-blue-500/50 transition-colors"
+                          value={pair.value}
+                          onChange={(e) => updateKvPair(idx, 'value', e.target.value)}
+                        />
+                        <button 
+                          type="button"
+                          onClick={() => removeKvPair(idx)}
+                          className="p-1.5 text-slate-600 hover:text-red-400 transition-colors"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ))}
+                    <button 
+                      type="button"
+                      onClick={addKvPair}
+                      className="w-full py-2 border border-dashed border-white/10 rounded-xl text-[9px] font-black text-slate-500 uppercase tracking-widest hover:border-blue-500/30 hover:text-blue-400 transition-all mt-2"
+                    >
+                      + Add Pair
+                    </button>
+                  </div>
+                )}
+                
                 <button type="submit" className="w-full btn-gradient py-4 text-sm tracking-widest font-black uppercase">
                   Submit to Network
                 </button>
@@ -286,6 +381,11 @@ const App = () => {
           </div>
         </div>
       </div>
+      <AnimatePresence>
+        {selectedBlock && (
+          <EventModal block={selectedBlock} onClose={() => setSelectedBlock(null)} />
+        )}
+      </AnimatePresence>
     </div>
   );
 };
@@ -330,7 +430,7 @@ const StatCard = ({ icon, label, value, sub, color, progress }) => {
   );
 };
 
-const BlockCard = ({ block, isLatest }) => (
+const BlockCard = ({ block, isLatest, onExplore }) => (
   <motion.div 
     layout
     initial={{ opacity: 0, y: 20 }}
@@ -401,7 +501,10 @@ const BlockCard = ({ block, isLatest }) => (
               </div>
             ))}
             {block.events.length > 3 && (
-              <button className="text-[10px] font-black text-blue-500 hover:text-blue-400 transition-colors pt-2 flex items-center gap-2 ml-1">
+              <button 
+                onClick={onExplore}
+                className="text-[10px] font-black text-blue-500 hover:text-blue-400 transition-colors pt-2 flex items-center gap-2 ml-1"
+              >
                 EXPLORE ALL {block.events.length} EVENTS <ChevronRight size={12} />
               </button>
             )}
@@ -439,5 +542,60 @@ const HealthRow = ({ label, value, status }) => (
     </div>
   </div>
 );
+
+const EventModal = ({ block, onClose }) => {
+  if (!block) return null;
+  
+  return (
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-[100] flex items-center justify-center p-6 bg-black/80 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <motion.div 
+        initial={{ scale: 0.9, opacity: 0, y: 20 }}
+        animate={{ scale: 1, opacity: 1, y: 0 }}
+        exit={{ scale: 0.9, opacity: 0, y: 20 }}
+        className="bg-[#0a0a0a] border border-white/10 rounded-3xl w-full max-w-3xl max-h-[80vh] overflow-hidden flex flex-col shadow-2xl"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="p-8 border-b border-white/5 flex justify-between items-center">
+          <div>
+            <h3 className="text-2xl font-bold text-white">Block #{block.index} Events</h3>
+            <p className="text-slate-500 text-sm mt-1">{block.events.length} total events in this block</p>
+          </div>
+          <button 
+            onClick={onClose}
+            className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-all"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        
+        <div className="flex-1 overflow-y-auto p-8 space-y-4">
+          {block.events.map((event, i) => (
+            <div key={i} className="bg-white/[0.02] border border-white/5 rounded-2xl p-6 space-y-4">
+              <div className="flex justify-between items-center">
+                <div className="flex items-center gap-3">
+                  <div className="w-2 h-2 bg-blue-500 rounded-full" />
+                  <span className="text-xs font-black text-blue-400 uppercase tracking-widest">Event ID</span>
+                  <span className="mono text-sm text-slate-300">{event.eventId}</span>
+                </div>
+                <span className="text-[10px] font-bold text-slate-600 mono">{new Date(block.timestamp).toLocaleTimeString()}</span>
+              </div>
+              <div className="bg-black/40 rounded-xl p-4 border border-white/5">
+                <pre className="mono text-xs text-slate-400 leading-relaxed overflow-x-auto whitespace-pre-wrap break-all">
+                  {JSON.stringify(event.payload, null, 2)}
+                </pre>
+              </div>
+            </div>
+          ))}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+};
 
 export default App;
