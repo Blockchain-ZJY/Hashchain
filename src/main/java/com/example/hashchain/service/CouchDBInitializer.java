@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @Component
 public class CouchDBInitializer implements CommandLineRunner {
@@ -16,6 +17,9 @@ public class CouchDBInitializer implements CommandLineRunner {
 
     @Value("${couchdb.db-name}")
     private String dbName;
+
+    @Autowired
+    private BlockService blockService;
 
     @Override
     public void run(String... args) {
@@ -49,6 +53,8 @@ public class CouchDBInitializer implements CommandLineRunner {
                 logger.error("Please ensure CouchDB is running at {} and credentials are correct.", couchDbUrl);
             }
         }
+        // Initialize BlockService after DB is ready
+        blockService.init();
     }
 
     private void createIndexes(RestTemplate restTemplate, String baseUrl) {

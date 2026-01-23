@@ -28,7 +28,6 @@ public class BlockService {
     private final AtomicInteger blockIndex = new AtomicInteger(0);
     private String latestBlockHash = "0";
 
-    @PostConstruct
     public void init() {
         logger.info("BlockService initializing... Attempting to resume from CouchDB.");
         List<Block> recent = couchDBService.getAllBlocks(1);
